@@ -116,14 +116,6 @@
 .pr-modalbody p{margin:7px 0 0}
 .pr-method p{font-size:1rem;color:var(--secondary);line-height:1.68}
 .pr-settings .pr-seg,.pr-chips{margin-bottom:9px}
-.pr-settings .pr-pick{min-height:46px}
-.pr-settings .pr-pick select{height:44px}
-.pr-radios{display:grid;gap:10px}
-.pr-radios label{display:flex;align-items:flex-start;gap:10px;cursor:pointer;border:1px solid var(--border);border-radius:12px;padding:12px}
-.pr-radios label:has(input:checked){border-color:var(--accent);background:var(--pr-tint)}
-.pr-radios input{margin:2px 0 0;width:18px;height:18px;accent-color:var(--accent);flex:none}
-.pr-radios label>span{display:grid;gap:3px}
-.pr-radios label span span{font-size:.9rem;color:var(--secondary)}
 .pr-apply{display:grid;grid-template-columns:1fr 1.6fr;gap:14px;align-items:center;margin-top:20px}
 .pr-apply .pr-subtle{margin:0;justify-content:center}
 .pr-dialog .pr-apply .pr-main{background:var(--accent);color:var(--background);min-height:49px;padding:10px 18px;border-radius:12px;font-weight:710}
@@ -534,6 +526,14 @@ body:has(dialog[open]){overflow:hidden}
 @media(max-width:389px){
  .pr-page .pr-qs .pr-missing{font-size:.77rem}
 }
+
+.pr-dialog .pr-modalbody .pr-top button{padding:5px 2px;min-height:48px;letter-spacing:-.04em}
+.pr-dialog .pr-settings .pr-explain{margin-bottom:12px}
+.pr-dialog .pr-settings .pr-secondary{margin:12px 0 14px;line-height:1.45}
+@media(max-width:373px){
+ .pr-dialog .pr-modalbody .pr-top{gap:2px;padding:3px}
+ .pr-dialog .pr-modalbody .pr-top button{font-size:clamp(.875rem,4.2vw,1rem);padding-inline:0}
+}
 </style></head>
 <body lang="ko" translate="no" class="notranslate">
 <header class="mast"><div><div class="brand"><span aria-hidden="true" class="glyph"><i></i><i></i><i></i></span><h1>퇴직연금 <span>제도별 수익률 순위</span></h1></div><button id="share" type="button" aria-label="현재 조회 조건 공유"><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5M5 12H4v9h16v-9h-1"/></svg>공유</button></div></header>
@@ -547,7 +547,8 @@ const PLANS=['DB','DC','IRP'];
 const FULL={DB:'확정급여형',DC:'확정기여형',IRP:'개인형퇴직연금'};
 const TERMS=['1년','3년','5년','7년','10년'];
 const PRODUCTS=['예금성 원리금보장형','비원리금보장형','시장성 원리금보장형'];
-const DEFAULTS={firm:'교보생명보험',start:'2019년 3분기',end:'2026년 3분기',plan:'all',product:PRODUCTS[0],term:TERMS[0],top:'15',mode:'moving'};
+const TOP_COUNTS=['10','15','20'];
+const DEFAULTS={firm:'교보생명보험',start:'2019년 3분기',end:'2026년 3분기',plan:'all',product:PRODUCTS[0],term:TERMS[0],top:'15'};
 const unique=a=>Array.from(new Set(a));
 const isNum=x=>typeof x==='number' && Number.isFinite(x);
 const compact=s=>s;
@@ -592,29 +593,26 @@ function normalize(m,f){
  const pick=(vals,k)=>vals.includes(v[k])?v[k]:DEFAULTS[k];
  const a=pick(m.quarters,'start'),b=pick(m.quarters,'end');
  return {firm:pick(m.names,'firm'),product:pick(PRODUCTS,'product'),term:pick(TERMS,'term'),plan:pick(['all',...PLANS],'plan'),
-   start:a>b?b:a,end:a>b?a:b,mode:pick(['moving','fixed'],'mode'),top:pick(['all',...m.names.map((_,i)=>String(i+1))],'top')};
+   start:a>b?b:a,end:a>b?a:b,top:pick(TOP_COUNTS,'top')};
 }
 function eligible(row,term){
  // An explicitly reported non-zero rate can accompany a rounded zero balance.
  return isNum(row?.[term]) && (row[term]!==0 || row.상품적립금>0);
 }
 function cohort(list,n){
- if(!n)return null;
  return new Set(list.filter(r=>r.rank<=n).map(r=>r.company));
 }
 function analyze(m,selection){
  const f=normalize(m,selection);
  const quarters=m.quarters.filter(q=>q>=f.start && q<=f.end);
- const plans=f.plan==='all'?PLANS:[f.plan], cap=f.top==='all'?0:Number(f.top);
- const fixed=!!cap && f.mode==='fixed';
+ const plans=f.plan==='all'?PLANS:[f.plan], cap=Number(f.top);
  const evidence=[],groups={},seen=new Set();
  const include=rows=>{for(const r of rows)if(!seen.has(r)){seen.add(r);evidence.push(r)}};
  const peers=new Map(), matrices={}, byQ={};
- const fixedGroup=fixed?cohort(m.companies.get(f.end)||[],cap):null;
  const qlist=quarters.map(q=>{
   const list=m.companies.get(q)||[];
   const selected=list.find(d=>d.company===f.firm);
-  return byQ[q]={q,cells:{},compare:fixed?fixedGroup:cohort(list,cap),
+  return byQ[q]={q,cells:{},compare:cohort(list,cap),
     assetRank:selected?.rank??null,total:selected?.total??null};
  });
  const addPeer=(company,p,k)=>{
@@ -632,9 +630,9 @@ function analyze(m,selection){
    const source=list.length?list:base;
    if (!marketMissing)include(list);
    const who=source.find(r=>r.사업자===f.firm);
-   const inside=!compare||compare.has(f.firm);
-   const subset=list.filter(r=>!compare||compare.has(r.사업자));
-   const group={q,p,cap,inside,marketMissing,who,assetRank,total,ranking:{},selected:{},rank:null,pop:0,fixed,source:list};
+   const inside=compare.has(f.firm);
+   const subset=list.filter(r=>compare.has(r.사업자));
+   const group={q,p,cap,inside,marketMissing,who,assetRank,total,ranking:{},selected:{},rank:null,pop:0,source:list};
    for(const term of TERMS){
     const sorted=subset.filter(r=>eligible(r,term)).sort((a,b)=>b[term]-a[term]||a.사업자.localeCompare(b.사업자,'ko'));
     let last,rank=0;
@@ -664,13 +662,13 @@ function analyze(m,selection){
    r.stats=Object.fromEntries(plans.map(p=>[p,{avg:average(r.scores[p]),count:r.scores[p].length}]));
  }
  const stats=matrices[f.term].stats;
- return {f,cap,plans,fixed,quarters,qlist,groups,evidence,peers:Array.from(peers.values()),stats,matrix:Object.values(matrices),
+ return {f,cap,plans,quarters,qlist,groups,evidence,peers:Array.from(peers.values()),stats,matrix:Object.values(matrices),
   rankRange:Math.max(2,...qlist.flatMap(r=>plans.map(p=>r.cells[p].pop)),cap),
   market:f.product===PRODUCTS[2],legacy:f.product===PRODUCTS[0]&&f.start<m.firstMarket,
-  scope:!cap?'전체 사업자':(fixed?'종료 분기 고정':'매 분기 선정')+' · 총적립금 상위 '+cap+'개사'};
+  scope:'매 분기 총적립금 상위 '+cap+'개사'};
 }
 function explanation(model){
- const {plans,groups,quarters,stats,market,fixed,cap,f}=model;
+ const {plans,groups,stats,market,cap}=model;
  const all=plans.flatMap(p=>groups[p]);
  const missing=all.filter(c=>c.reason);
  const excluded=unique(missing.filter(c=>c.reason==='대상 외').map(c=>c.q));
@@ -680,7 +678,7 @@ function explanation(model){
  if(early)notes.push('시장성 원리금보장형은 2025년 3분기부터 별도로 공시됩니다.');
  if(nAll){
   if(early&&all.every(c=>c.marketMissing))return notes;
-  if(missing.every(c=>c.reason==='대상 외'||c.marketMissing))notes.push((fixed?'조회 종료 분기에':'조회 기간 중 어느 분기에도')+' 총적립금 상위 '+cap+'개사에 들지 못했습니다.');
+  if(missing.every(c=>c.reason==='대상 외'||c.marketMissing))notes.push((early?'상품 구분 이후 어느 분기에도':'조회 기간 중 어느 분기에도')+' 총적립금 상위 '+cap+'개사에 들지 못했습니다.');
   else if(missing.every(c=>c.reason==='자료 없음'||c.marketMissing))notes.push('이 기간에 해당 사업자 자료가 없습니다.');
   else if(!all.some(c=>c.rate!=null))notes.push('선택한 조건에서 순위를 산출할 수 있는 수익률이 없습니다.');
   else notes.push('순위를 집계할 수 없습니다. 분기별 제외 사유를 확인하세요.');
@@ -714,8 +712,8 @@ function unpack({quarters,names,alias,lines}){
  const ico=(k,size=18)=>`<svg class="pr-ic" width="${size}" height="${size}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[k]}"/></svg>`;
  const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
  const firm=n=>`<span translate="no" class="notranslate" title="${esc(n)}">${esc(brief(n))}</span>`;
- const keys={firm:m.names,start:m.quarters,end:m.quarters,product:PRODUCTS,term:TERMS,plan:['all',...PLANS],mode:['moving','fixed'],top:['all',...m.names.map((_,i)=>String(i+1))]};
- const hashFilters=()=>{const q=new URLSearchParams(location.hash.slice(1));const f={};for(const [k,vals] of Object.entries(keys)){if(q.has(k)&&/^\d{1,2}$/.test(q.get(k)))f[k]=vals[Number(q.get(k))]}return normalize(m,f)};
+ const keys={firm:m.names,start:m.quarters,end:m.quarters,product:PRODUCTS,term:TERMS,plan:['all',...PLANS],top:TOP_COUNTS};
+ const hashFilters=()=>{const q=new URLSearchParams(location.hash.slice(1));const f={};for(const [k,vals] of Object.entries(keys)){if(q.has(k)&&/^\d{1,2}$/.test(q.get(k)))f[k]=k==='top'?q.get(k):vals[Number(q.get(k))]}return normalize(m,f)};
  let f=hashFilters(),v,tab='quarters',peer='DB',trend=false,asc=false,draft,detail;
  const color=p=>`--series:var(--chart-${1+PLANS.indexOf(p)})`;
  const heading=(name,tools='')=>`<div class="component-header has-controls"><h2 class="component-title">${name}</h2>${tools}</div>`;
@@ -725,7 +723,25 @@ function unpack({quarters,names,alias,lines}){
  <button type="button" data-action="choose" class="pr-company"><span class="pr-fieldname">사업자 선택</span><strong>${firm(f.firm)}</strong>${ico('down',23)}</button>
  <div class="pr-period"><span class="pr-fieldname">조회 기간</span>${pick('start','시작 분기',m.quarters,f.start)}<span class="pr-dash">~</span>${pick('end','종료 분기',m.quarters,f.end)}</div>
  <div class="pr-product"><span class="pr-fieldname">상품<span class="pr-prompt"> 선택</span></span>${pick('product','상품 선택',PRODUCTS,f.product)}</div>
- </div><div class="pr-horizon"><div class="pr-term-row"><span>수익률 기준</span>${seg('term','수익률 기준',TERMS,f.term,undefined,'pr-term')}</div><button data-action="settings" class="pr-scope"><span>${v.cap?`${v.fixed?'종료 분기':'매 분기'} 총적립금 상위 ${v.cap}개사`:'전체 사업자'}</span><span class="pr-change">${ico('settings')}조건 변경</span></button></div></section>`;
+ </div><div class="pr-horizon"><div class="pr-term-row"><span>수익률 기준</span>${seg('term','수익률 기준',TERMS,f.term,undefined,'pr-term')}</div><button data-action="settings" class="pr-scope"><span>${v.scope}</span><span class="pr-change">${ico('settings')}조건 변경</span></button></div></section>`;
+ // Keep native pickers mounted. Refocusing a replacement select can reopen the iOS picker.
+ let results;
+ function syncControls(previous){
+  if(!results){
+   main.innerHTML=controls()+'<div id="rankResults"></div>';
+   results=main.querySelector('#rankResults');
+   return;
+  }
+  for(const input of main.querySelectorAll('.pr-fields select[data-pick]')){
+   const value=f[input.dataset.pick];
+   if(input.value!==value)input.value=value;
+  }
+  if(previous.firm!==f.firm)main.querySelector('.pr-company strong').innerHTML=firm(f.firm);
+  if(previous.term!==f.term){
+   for(const button of main.querySelectorAll('.pr-term button'))button.setAttribute('aria-pressed',String(button.dataset.val===f.term));
+  }
+  if(previous.top!==f.top)main.querySelector('.pr-scope span').textContent=v.scope;
+ }
  function spark(p){
   const a=v.groups[p],top=Math.max(...v.plans.flatMap(p=>v.groups[p].map(c=>c.pop)),2);
   const points=a.map((x,i)=>x.rank===null?null:[a.length===1?75:5+140*i/(a.length-1),4+38*(x.rank-1)/(top-1)]);
@@ -764,16 +780,21 @@ function unpack({quarters,names,alias,lines}){
  function matrix(){
   return `<section class="pr-block pr-mblock" data-component-variant="card">${heading('수익률 기간별 평균순위')}<table class="pr-table pr-matrix" aria-label="수익률 기간별 평균순위"><thead><tr><th>수익률</th>${cols()}</tr></thead><tbody>${v.matrix.map(r=>`<tr data-action="term" data-val="${r.term}" class="${r.term===f.term?'pr-picked':''}"><td><button data-action="term" data-val="${r.term}">${r.term}</button></td>${v.plans.map(p=>`<td title="${r.stats[p].count}개 분기 반영">${rankStr(r.stats[p].avg)}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`;
  }
- function peers(){
+ function peerTable(){
   const rows=v.peers.filter(r=>r.stats[peer].count).sort((a,b)=>a.stats[peer].avg-b.stats[peer].avg||byFirm(a.company,b.company));
+  return `<table class="pr-table pr-peers" aria-label="${peer} 사업자별 평균순위"><thead><tr><th>사업자</th><th>반영 분기</th><th>평균순위</th></tr></thead><tbody>${rows.map(({company,stats})=>`<tr data-action="firm" data-val="${m.names.indexOf(company)}" class="${company===f.firm?'pr-picked':''}"><td><button data-action="firm" data-val="${m.names.indexOf(company)}">${firm(company)}</button></td><td>${stats[peer].count}개</td><td>${rankStr(stats[peer].avg)}</td></tr>`).join('')}</tbody></table><p class="pr-secondary">${rows.length?'평균에 반영한 분기 수는 사업자마다 다를 수 있습니다.':'비교할 수 있는 수익률이 없습니다.'}</p>`;
+ }
+ function peers(){
   return `<section class="pr-block pr-pblock" data-component-variant="card">${heading('사업자별 평균순위',v.plans.length>1?pick('peer','사업자 비교 제도',v.plans,peer,undefined,'pr-small'):`<b>${peer}</b>`)}
-  <table class="pr-table pr-peers" aria-label="${peer} 사업자별 평균순위"><thead><tr><th>사업자</th><th>반영 분기</th><th>평균순위</th></tr></thead><tbody>${rows.map(({company,stats})=>`<tr data-action="firm" data-val="${m.names.indexOf(company)}" class="${company===f.firm?'pr-picked':''}"><td><button data-action="firm" data-val="${m.names.indexOf(company)}">${firm(company)}</button></td><td>${stats[peer].count}개</td><td>${rankStr(stats[peer].avg)}</td></tr>`).join('')}</tbody></table><p class="pr-secondary">${rows.length?'평균에 반영한 분기 수는 사업자마다 다를 수 있습니다.':'비교할 수 있는 수익률이 없습니다.'}</p></section>`;
+  <div id="peerResults">${peerTable()}</div></section>`;
  }
  function draw(patch={}){
+  const previous=f;
   f=normalize(m,{...f,...patch});v=analyze(m,f);if(!v.plans.includes(peer))peer=v.plans[0];
   const tabs={quarters:'분기별 순위',periods:'기간별 평균',peers:'사업자 비교'};
   const slot=(key,render)=>`<div class="pr-slot pr-${key}Wrap ${key==='quarters'?'pr-quarters':''} ${tab===key?'active':''}">${render()}</div>`;
-  main.innerHTML=controls()+summary()+seg('tab','상세 조회 항목',Object.keys(tabs),tab,s=>tabs[s],'pr-tabs')+
+  syncControls(previous);
+  results.innerHTML=summary()+seg('tab','상세 조회 항목',Object.keys(tabs),tab,s=>tabs[s],'pr-tabs')+
     `<div class="pr-tables">${slot('quarters',quarters)}${slot('periods',matrix)}${slot('peers',peers)}</div>
     ${v.legacy?'<p class="pr-legacy">2025년 2분기까지 공시한 원리금보장형은 예금성 원리금보장형으로 집계했습니다.</p>':''}
     <footer class="pr-end"><span>퇴직연금 적립금 및 운용수익률 공시 자료</span><span>2019년 3분기 ~ 2026년 3분기</span></footer>`;
@@ -790,15 +811,14 @@ function unpack({quarters,names,alias,lines}){
  }
  function settings(){
   dialog('조회 조건 변경',`<h3>제도 선택</h3>${seg('plan','제도 선택',keys.plan,draft.plan,x=>x==='all'?'전체':x)}
-  <h3>비교 대상</h3><p class="pr-explain">DB·DC·IRP 적립금을 합산해 사업자를 선정합니다.</p>
-  ${pick('top','총적립금 순위 기준',keys.top,draft.top,x=>x==='all'?'전체 사업자':`총적립금 상위 ${x}개사`)}
-  ${draft.top!=='all'?`<h3>사업자 선정 시점</h3><div class="pr-radios">${keys.mode.map((k,i)=>`<label><input type="radio" name="mode" value="${k}" ${draft.mode===k?'checked':''}><span><strong>${i?'종료 분기 기준으로 고정':'매 분기 다시 선정'}</strong><span>${i?`${draft.end}에 선정한 사업자를 모든 분기에 적용합니다.`:'각 분기의 총적립금 순위에 따라 비교 대상이 바뀝니다.'}</span></span></label>`).join('')}</div>`:''}
-  <p class="pr-secondary">순위를 매길 수 없는 분기는 평균에서 제외합니다.</p>
+  <h3>비교 대상</h3><p class="pr-explain">매 분기 DB·DC·IRP 적립금 합계를 기준으로 사업자를 다시 선정합니다.</p>
+  ${seg('top','총적립금 상위 사업자 수',TOP_COUNTS,draft.top,x=>`상위 ${x}개사`,'pr-top')}
+  <p class="pr-secondary">비교 대상에서 빠진 분기는 평균에서 제외합니다.</p>
   <div class="pr-apply"><button class="pr-subtle" data-action="default">기본값</button><button data-action="apply" class="pr-main">적용하기</button></div>`,'pr-settings');
  }
  function method(){
   dialog('순위 산정 기준',`<h3>제도별 평균순위</h3><p>각 분기에 공시된 ${f.term} 수익률이 높은 순서대로 제도별 순위를 매깁니다. 선택한 기간의 분기별 순위를 더한 뒤 순위가 있는 분기 수로 나눕니다. 평균순위는 소수점 첫째 자리까지 반올림합니다.</p>
-  <h3>비교 대상</h3><p>${!v.cap?'분기마다 유효한 수익률이 있는 모든 사업자를 비교합니다.':(v.fixed?`${f.end}의 총적립금 상위 ${v.cap}개사를 모든 분기에 적용합니다.`:`매 분기 총적립금 상위 ${v.cap}개사를 다시 선정합니다.`)} 총적립금은 각 사업자의 DB·DC·IRP 적립금을 합산한 금액입니다. 선정 기준이 되는 마지막 순위에서 총적립금이 같으면 해당 사업자를 모두 포함합니다.</p>
+  <h3>비교 대상</h3><p>매 분기 사업자별로 DB·DC·IRP 적립금을 합산한 뒤 총적립금 상위 ${v.cap}개사를 다시 선정합니다. 모든 제도에 같은 비교 대상을 적용합니다. 총적립금이 공동 ${v.cap}위인 사업자는 모두 포함합니다.</p>
   <h3>공동 순위와 제외 기준</h3><p>수익률이 같으면 공동 순위로 표시합니다. 공동 1위가 두 곳이면 다음은 3위입니다. 비교 대상에서 빠지거나 수익률이 공시되지 않은 분기는 평균에서 제외합니다.</p>
   <p>수익률이 0%일 때는 적립금이 있는 경우에만 반영합니다. 억 원 단위로 표시된 적립금이 0이어도 0% 이외의 수익률이 공시된 경우에는 해당 수익률을 반영합니다.</p>
   <h3>상품 구분</h3><p>2025년 2분기까지의 원리금보장형은 예금성 원리금보장형으로 집계했습니다. 시장성 원리금보장형은 2025년 3분기부터 별도로 집계했습니다.</p>
@@ -817,15 +837,14 @@ function unpack({quarters,names,alias,lines}){
  document.addEventListener('input',e=>{if(e.target.id==='companySearch')fillNames(e.target.value)});
  document.addEventListener('change',e=>{
   const k=e.target.dataset.pick,x=e.target.value;
-  if(e.target.name==='mode'){draft.mode=x;return}
-  if(k==='top'){draft.top=x;settings();return}
-  if(!k)return;
-  if(k==='peer')peer=x;
+  if(k==='peer'){
+   if(peer!==x){peer=x;main.querySelector('#peerResults').innerHTML=peerTable()}
+   return;
+  }
+  if(!k||f[k]===x)return;
   if(k==='start')draw({start:x,end:x>f.end?x:f.end});
   else if(k==='end')draw({end:x,start:x<f.start?x:f.start});
   else if(k==='product')draw({product:x});
-  else draw();
-  main.querySelector(`[data-pick="${k}"]`)?.focus({preventScroll:true});
  });
  document.addEventListener('click',e=>{
   const b=e.target.closest('[data-action]');
@@ -836,8 +855,17 @@ function unpack({quarters,names,alias,lines}){
    case 'choose':dialog('사업자 선택',`<label class="pr-search">${ico('search',20)}<input id="companySearch" type="search" autocomplete="off" placeholder="사업자명 또는 이전 상호 검색" aria-label="사업자명 또는 이전 상호 검색"></label><div id="firms" class="pr-scroller"></div>`,'pr-firms');fillNames();return;
    case 'firm':if(popup.open)popup.close();tab='quarters';draw({firm:m.names[Number(x)]});window.scrollTo(0,0);return;
    case 'settings':draft={...f};settings();return;
-   case 'plan':draft.plan=x;settings();return;
-   case 'default':Object.assign(draft,{mode:DEFAULTS.mode,top:DEFAULTS.top,plan:DEFAULTS.plan});settings();return;
+   case 'top':
+   case 'plan':
+    if(keys[k].includes(x)){
+     draft[k]=x;
+     for(const opt of b.parentElement.querySelectorAll('button'))opt.setAttribute('aria-pressed',String(opt===b));
+    }
+    return;
+   case 'default':
+    draft.plan=DEFAULTS.plan;draft.top=DEFAULTS.top;
+    for(const opt of content.querySelectorAll('.pr-settings .pr-seg button'))opt.setAttribute('aria-pressed',String(opt.dataset.val===draft[opt.dataset.action]));
+    return;
    case 'apply':popup.close();draw(draft);return;
    case 'method':method();return;
    case 'reset':tab='quarters';peer='DB';trend=false;asc=false;draw(DEFAULTS);window.scrollTo(0,0);return;
@@ -853,7 +881,7 @@ function unpack({quarters,names,alias,lines}){
  let timer;
  $('#share').addEventListener('click',async()=>{
   const q=new URLSearchParams();
-  for(const [k,opts] of Object.entries(keys))if(f[k]!==DEFAULTS[k])q.set(k,String(opts.indexOf(f[k])));
+  for(const [k,opts] of Object.entries(keys))if(f[k]!==DEFAULTS[k])q.set(k,k==='top'?f[k]:String(opts.indexOf(f[k])));
   const url=document.querySelector('[rel=canonical]').href+(q.toString()?'#'+q.toString():'');
   if(navigator.share)try{await navigator.share({title:document.title,url});return}catch(e){if(e.name==='AbortError')return}
   try{await navigator.clipboard.writeText(url);const toast=$('#toast');toast.hidden=false;toast.textContent='공유 링크를 복사했습니다.';clearTimeout(timer);timer=setTimeout(()=>toast.hidden=true,2300)}
