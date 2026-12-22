@@ -2,6 +2,7 @@
 <html lang="ko" translate="no" class="notranslate">
 <head>
 <meta charset="utf-8">
+<meta name="dashboard-version" content="20261223-04">
 <meta name="google" content="notranslate">
 <meta name="googlebot" content="notranslate">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -878,11 +879,36 @@ function unpack({quarters,names,alias,lines}){
   }
   if(b.matches('button'))main.querySelector(`button[data-action="${k}"]${x?`[data-val="${x}"]`:''}`)?.focus({preventScroll:true});
  });
- let timer;
- $('#share').addEventListener('click',async()=>{
+ const release=document.querySelector('meta[name="dashboard-version"]').content;
+ const canonical=document.querySelector('link[rel="canonical"]').href;
+ function makeLink(base,version){
+  const url=new URL(base);
+  url.searchParams.set('v',version);
   const q=new URLSearchParams();
   for(const [k,opts] of Object.entries(keys))if(f[k]!==DEFAULTS[k])q.set(k,k==='top'?f[k]:String(opts.indexOf(f[k])));
-  const url=document.querySelector('[rel=canonical]').href+(q.toString()?'#'+q.toString():'');
+  url.hash=q.toString();
+  return url.href;
+ }
+ // Check a small, same-origin version file when a mobile browser restores a cached page.
+ let checkedAt=0;
+ async function checkRelease(){
+  if(!/^https?:$/.test(location.protocol)||Date.now()-checkedAt<30000)return;
+  checkedAt=Date.now();
+  try{
+   const r=await fetch('./version.json?check='+checkedAt,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+   if(!r.ok)return;
+   const {version}=await r.json();
+   const requested=new URL(location.href).searchParams.get('v');
+   if(typeof version==='string'&&/^\d{8}-\d{2}$/.test(version)&&version>release&&requested!==version){
+    location.replace(makeLink(new URL('./',location.href),version));
+   }
+  }catch{/* Keep the embedded dashboard usable offline. */}
+ }
+ window.addEventListener('pageshow',checkRelease);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkRelease()});
+ let timer;
+ $('#share').addEventListener('click',async()=>{
+  const url=makeLink(canonical,release);
   if(navigator.share)try{await navigator.share({title:document.title,url});return}catch(e){if(e.name==='AbortError')return}
   try{await navigator.clipboard.writeText(url);const toast=$('#toast');toast.hidden=false;toast.textContent='공유 링크를 복사했습니다.';clearTimeout(timer);timer=setTimeout(()=>toast.hidden=true,2300)}
   catch{dialog('공유 링크',`<p>아래 주소를 복사해 공유하세요.</p><input class="copy" aria-label="공유 링크" readonly value="${esc(url)}">`);$('.copy').select()}
