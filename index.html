@@ -716,7 +716,7 @@ function unpack({quarters,names,alias,lines}){
  const firm=n=>`<span translate="no" class="notranslate" title="${esc(n)}">${esc(brief(n))}</span>`;
  const keys={firm:m.names,start:m.quarters,end:m.quarters,product:PRODUCTS,term:TERMS,plan:['all',...PLANS],mode:['moving','fixed'],top:['all',...m.names.map((_,i)=>String(i+1))]};
  const hashFilters=()=>{const q=new URLSearchParams(location.hash.slice(1));const f={};for(const [k,vals] of Object.entries(keys)){if(q.has(k)&&/^\d{1,2}$/.test(q.get(k)))f[k]=vals[Number(q.get(k))]}return normalize(m,f)};
- let f=hashFilters(),v,tab='quarters',peer='DB',trend=false,asc=false,limit='all',draft,detail;
+ let f=hashFilters(),v,tab='quarters',peer='DB',trend=false,asc=false,draft,detail;
  const color=p=>`--series:var(--chart-${1+PLANS.indexOf(p)})`;
  const heading=(name,tools='')=>`<div class="component-header has-controls"><h2 class="component-title">${name}</h2>${tools}</div>`;
  const pick=(k,label,values,sel,format=s=>s,cls='')=>`<label class="pr-pick ${cls}"><select data-pick="${k}" aria-label="${label}">${values.map(s=>`<option value="${s}"${sel===s?' selected':''}>${format(s)}</option>`).join('')}</select>${ico('down')}</label>`;
@@ -749,12 +749,9 @@ function unpack({quarters,names,alias,lines}){
  }
  const cols=()=>v.plans.map(p=>`<th><span class="pr-plan" style="${color(p)}"><i class="pr-dot"></i>${p}</span></th>`).join('');
  function quarters(){
-  let shown=v.qlist.filter(r=>limit==='all'||v.plans.some(p=>r.cells[p].rank!==null&&r.cells[p].rank<=Number(limit)));
-  if(!asc)shown.reverse();
-  const filter=pick('limit','수익률 순위 필터',['all',...keys.top.slice(1)],limit,s=>s==='all'?'전체 순위':s==='1'?'1위만':s+'위 이내','pr-small');
-  return `<section class="pr-block pr-qblock" data-component-variant="card">${heading('분기별 순위',filter)}
+  const shown=asc?v.qlist:v.qlist.slice().reverse();
+  return `<section class="pr-block pr-qblock" data-component-variant="card">${heading('분기별 순위')}
   <p class="pr-tip">분기를 누르면 사업자별 수익률을 볼 수 있습니다.</p>
-  ${limit==='all'?'':`<p class="pr-tip">${v.plans.length>1?'세 제도 중 하나라도 ':v.plans[0]+' 순위가 '}${limit==='1'?'1위인':limit+'위 이내인'} 분기만 표시합니다. 평균순위는 바뀌지 않습니다.</p>`}
   <table class="pr-table pr-qs" aria-label="${esc(brief(f.firm))} 분기별 순위"><thead><tr><th><button data-action="asc" aria-label="${asc?'최신':'과거'} 분기부터 보기">분기 ${asc?'↑':'↓'}</button></th>${cols()}<th aria-label="상세 보기"></th></tr></thead>
   <tbody>${shown.map(r=>{
    const idx=m.quarters.indexOf(r.q),act=`data-action="detail" data-val="${idx}"`;
@@ -762,7 +759,7 @@ function unpack({quarters,names,alias,lines}){
     const c=r.cells[p];
     return `<td><button ${act} data-plan="${p}" style="${color(p)}" aria-label="${r.q} ${p} ${c.rank?(c.tied?'공동 ':'')+c.rank+'위':c.reason}">${c.rank?`<span class="${c.rank===1?'pr-first':''}">${c.tied?'<span class="pr-tie">공동 </span>':''}${c.rank}위</span>`:`<span class="pr-missing">${c.reason}</span>`}</button></td>`;
    }).join('')}<td><span class="pr-open">${ico('next',16)}</span></td></tr>`;
-  }).join('')}</tbody></table>${shown.length?'':'<div class="pr-empty">조건에 맞는 분기가 없습니다.<br><button class="pr-textbutton" data-action="allRanks">전체 순위 보기</button></div>'}</section>`;
+  }).join('')}</tbody></table></section>`;
  }
  function matrix(){
   return `<section class="pr-block pr-mblock" data-component-variant="card">${heading('수익률 기간별 평균순위')}<table class="pr-table pr-matrix" aria-label="수익률 기간별 평균순위"><thead><tr><th>수익률</th>${cols()}</tr></thead><tbody>${v.matrix.map(r=>`<tr data-action="term" data-val="${r.term}" class="${r.term===f.term?'pr-picked':''}"><td><button data-action="term" data-val="${r.term}">${r.term}</button></td>${v.plans.map(p=>`<td title="${r.stats[p].count}개 분기 반영">${rankStr(r.stats[p].avg)}</td>`).join('')}</tr>`).join('')}</tbody></table></section>`;
@@ -823,7 +820,6 @@ function unpack({quarters,names,alias,lines}){
   if(e.target.name==='mode'){draft.mode=x;return}
   if(k==='top'){draft.top=x;settings();return}
   if(!k)return;
-  if(k==='limit')limit=x;
   if(k==='peer')peer=x;
   if(k==='start')draw({start:x,end:x>f.end?x:f.end});
   else if(k==='end')draw({end:x,start:x<f.start?x:f.start});
@@ -838,15 +834,14 @@ function unpack({quarters,names,alias,lines}){
   switch(k){
    case 'close':popup.close();return;
    case 'choose':dialog('사업자 선택',`<label class="pr-search">${ico('search',20)}<input id="companySearch" type="search" autocomplete="off" placeholder="사업자명 또는 이전 상호 검색" aria-label="사업자명 또는 이전 상호 검색"></label><div id="firms" class="pr-scroller"></div>`,'pr-firms');fillNames();return;
-   case 'firm':if(popup.open)popup.close();tab='quarters';limit='all';draw({firm:m.names[Number(x)]});window.scrollTo(0,0);return;
+   case 'firm':if(popup.open)popup.close();tab='quarters';draw({firm:m.names[Number(x)]});window.scrollTo(0,0);return;
    case 'settings':draft={...f};settings();return;
    case 'plan':draft.plan=x;settings();return;
    case 'default':Object.assign(draft,{mode:DEFAULTS.mode,top:DEFAULTS.top,plan:DEFAULTS.plan});settings();return;
-   case 'apply':popup.close();limit='all';draw(draft);return;
+   case 'apply':popup.close();draw(draft);return;
    case 'method':method();return;
-   case 'reset':tab='quarters';peer='DB';trend=false;asc=false;limit='all';draw(DEFAULTS);window.scrollTo(0,0);return;
+   case 'reset':tab='quarters';peer='DB';trend=false;asc=false;draw(DEFAULTS);window.scrollTo(0,0);return;
    case 'asc':asc=!asc;draw();break;
-   case 'allRanks':limit='all';draw();return;
    case 'term':draw({term:x});if(b.closest('tr'))window.scrollTo(0,0);break;
    case 'trend':trend=!trend;draw();break;
    case 'tab':tab=x;draw();break;
@@ -864,7 +859,7 @@ function unpack({quarters,names,alias,lines}){
   try{await navigator.clipboard.writeText(url);const toast=$('#toast');toast.hidden=false;toast.textContent='공유 링크를 복사했습니다.';clearTimeout(timer);timer=setTimeout(()=>toast.hidden=true,2300)}
   catch{dialog('공유 링크',`<p>아래 주소를 복사해 공유하세요.</p><input class="copy" aria-label="공유 링크" readonly value="${esc(url)}">`);$('.copy').select()}
  });
- window.addEventListener('hashchange',()=>{if(popup.open)popup.close();limit='all';tab='quarters';draw(hashFilters())});
+ window.addEventListener('hashchange',()=>{if(popup.open)popup.close();tab='quarters';draw(hashFilters())});
  draw();
 })();
 </script>
